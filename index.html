@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StepTrack - Tu Contador de Pasos</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes pulse-soft {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        .step-circle {
+            animation: pulse-soft 3s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex flex-col font-sans text-slate-900">
+
+    <!-- Header -->
+    <header class="bg-blue-600 text-white p-6 shadow-lg text-center">
+        <h1 class="text-2xl font-bold tracking-tight">STEPTRACK</h1>
+        <p class="text-blue-100 text-sm">Mantente en movimiento</p>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow flex flex-col items-center justify-center p-6 space-y-8">
+        
+        <!-- Step Counter Display -->
+        <div class="step-circle relative flex items-center justify-center w-64 h-64 bg-white rounded-full shadow-2xl border-8 border-blue-500">
+            <div class="text-center">
+                <span id="step-count" class="text-6xl font-black text-slate-800">0</span>
+                <p class="text-slate-500 font-medium uppercase tracking-widest mt-2">Pasos</p>
+            </div>
+            <!-- Progress Ring (SVG) -->
+            <svg class="absolute inset-0 w-full h-full -rotate-90">
+                <circle cx="128" cy="128" r="120" stroke="currentColor" stroke-width="8" fill="transparent" class="text-slate-100"></circle>
+                <circle id="progress-bar" cx="128" cy="128" r="120" stroke="currentColor" stroke-width="8" fill="transparent" stroke-dasharray="754" stroke-dashoffset="754" class="text-blue-500 transition-all duration-500 stroke-round"></circle>
+            </svg>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="grid grid-cols-2 gap-4 w-full max-w-sm">
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
+                <p class="text-slate-400 text-xs uppercase font-bold">Calorías</p>
+                <p class="text-xl font-bold text-orange-500"><span id="kcal-count">0</span> <small class="text-xs">kcal</small></p>
+            </div>
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
+                <p class="text-slate-400 text-xs uppercase font-bold">Distancia</p>
+                <p class="text-xl font-bold text-green-500"><span id="dist-count">0</span> <small class="text-xs">km</small></p>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="flex flex-col w-full max-w-sm space-y-3">
+            <button id="start-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl shadow-lg transition-all active:scale-95">
+                INICIAR SEGUIMIENTO
+            </button>
+            <button id="reset-btn" class="bg-white border border-slate-200 text-slate-400 hover:text-red-500 font-semibold py-2 rounded-xl transition-colors">
+                Reiniciar hoy
+            </button>
+        </div>
+
+        <!-- Permission Hint -->
+        <p id="status-msg" class="text-xs text-slate-400 text-center px-4">
+            Nota: Se requiere acceso al acelerómetro. Funciona mejor en dispositivos móviles.
+        </p>
+    </main>
+
+    <!-- Footer -->
+    <footer class="p-6 text-center text-slate-400 text-xs">
+        &copy; 2026 StepTrack • Almacenamiento Local
+    </footer>
+
+    <script>
+        // --- State Management ---
+        let steps = parseInt(localStorage.getItem('steps')) || 0;
+        let isTracking = false;
+        const stepGoal = 10000;
+
+        // Variables de lógica de detección
+        let shakeThreshold = 12; 
+        let lastStepTime = 0;
+        const minStepInterval = 300; 
+
+        // UI Elements
+        const stepDisplay = document.getElementById('step-count');
+        const kcalDisplay = document.getElementById('kcal-count');
+        const distDisplay = document.getElementById('dist-count');
+        const progressBar = document.getElementById('progress-bar');
+        const startBtn = document.getElementById('start-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const statusMsg = document.getElementById('status-msg');
+
+        // --- Logic Functions ---
+
+        function updateUI() {
+            stepDisplay.textContent = steps;
+            kcalDisplay.textContent = (steps * 0.04).toFixed(1);
+            distDisplay.textContent = (steps * 0.00076).toFixed(2);
+
+            const circumference = 2 * Math.PI * 120;
+            const offset = circumference - (Math.min(steps, stepGoal) / stepGoal) * circumference;
+            progressBar.style.strokeDashoffset = offset;
+
+            localStorage.setItem('steps', steps);
+        }
+
+        function handleMotion(event) {
+            if (!isTracking) return;
+
+            const acc = event.accelerationIncludingGravity;
+            if (!acc) return;
+
+            const magnitude = Math.sqrt(acc.x ** 2 + acc.y ** 2 + acc.z ** 2);
+            const delta = Math.abs(magnitude - 9.81); 
+
+            const now = Date.now();
+            if (delta > shakeThreshold && (now - lastStepTime) > minStepInterval) {
+                steps++;
+                lastStepTime = now;
+                updateUI();
+                if ('vibrate' in navigator) navigator.vibrate(50);
+            }
+        }
+
+        async function requestPermissions() {
+            if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+                try {
+                    const permission = await DeviceMotionEvent.requestPermission();
+                    if (permission === 'granted') {
+                        startTracking();
+                    } else {
+                        statusMsg.textContent = "Permiso denegado.";
+                    }
+                } catch (e) {
+                    statusMsg.textContent = "Error al solicitar permisos.";
+                }
+            } else {
+                startTracking();
+            }
+        }
+
+        function startTracking() {
+            isTracking = !isTracking;
+            if (isTracking) {
+                window.addEventListener('devicemotion', handleMotion);
+                startBtn.textContent = "DETENER SEGUIMIENTO";
+                startBtn.classList.replace('bg-blue-600', 'bg-red-500');
+                statusMsg.textContent = "Seguimiento activo. ¡Camina!";
+            } else {
+                window.removeEventListener('devicemotion', handleMotion);
+                startBtn.textContent = "INICIAR SEGUIMIENTO";
+                startBtn.classList.replace('bg-red-500', 'bg-blue-600');
+                statusMsg.textContent = "Seguimiento pausado.";
+            }
+        }
+
+        startBtn.addEventListener('click', requestPermissions);
+
+        resetBtn.addEventListener('click', () => {
+            if(confirm("¿Reiniciar hoy?")) {
+                steps = 0;
+                updateUI();
+            }
+        });
+
+        updateUI();
+    </script>
+</body>
+</html>
